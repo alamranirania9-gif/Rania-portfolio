@@ -1,468 +1,464 @@
 <?php
-declare(strict_types=1);
+/**
+ * Portfolio de Rania Al Amrani — affichage uniquement (lecture seule)
+ * ---------------------------------------------------------------
+ * Structure attendue (à la racine du projet) :
+ *   api/index.php                  (ce fichier)
+ *   module 1/atelier 1/at1.jpeg
+ *   module 1/atelier2/xxx.pdf
+ *   module2/AT5/AT5.docx
+ *   meta.json  (optionnel — noms complets des modules)
+ *
+ * Tout dossier dont le nom commence par "module" est détecté
+ * automatiquement comme un module. Ses sous-dossiers (ateliers)
+ * sont affichés comme des sections séparées.
+ */
 
-/* ============================================================
-   PORTFOLIO — RANIA AL AMRANI   (PHP seul, sans base de données)
-   >>> Tout ce que tu veux changer est juste en dessous. <<<
-   ============================================================ */
+date_default_timezone_set('Africa/Casablanca');
 
-date_default_timezone_set('Europe/Paris');
+// Racine du projet (le dossier qui contient api/, module 1/, module2/ ...)
+define('ROOT_DIR', realpath(__DIR__ . '/..'));
 
-$nom       = 'Rania Al Amrani';
-$initiales = 'RA';
-$poste     = 'Étudiante en développement web';
-$accroche  = "J’apprends, je pratique, et je note chaque étape de mon parcours.";
-$email     = 'rania@example.com';
+// Seuls les dossiers dont le nom correspond à ce motif sont des modules
+define('MODULE_PATTERN', '/^module/i');
 
-/* --- Tes photos : fichiers placés dans le dossier public/images --- */
-$photo_profil = '/images/PH3.jpeg';
-$photos       = [
-    ['src' => '/images/PH3.jpeg', 'legende' => 'Mon atelier du Module 1'],
-    ['src' => '/images/PH7.jpeg', 'legende' => 'Mon atelier du Module 2'],
-];
-
-/* --- Tes documents : fichiers placés dans le dossier public/docs --- */
-$ateliers = [
-    [
-        'titre'  => 'Atelier 2 — Module 1',
-        'fichier'=> '/docs/ATELIER2.docx',
-        'texte'  => 'Premier atelier : découverte de l’environnement de travail et mise en pratique des bases.',
-    ],
-    [
-        'titre'  => 'Atelier 5 — Module 2',
-        'fichier'=> '/docs/AT5.docx',
-        'texte'  => 'Atelier du Module 2 : travail guidé, captures d’écran et comptes rendus des étapes.',
-    ],
-];
-
-/* ============================================================
-   OU TES TÂCHES SONT ENREGISTREES — une vraie base de données.
-   Elles restent en place après un redémarrage ou un redéploiement.
-   >> Mets ces infos en variables d'environnement chez ton hébergeur
-      (Vercel : Settings > Environment Variables). <<
-   Si la base n'est pas encore reglee, les tâches sont gardées
-   dans un fichier journal.json (repli temporaire).
-   ============================================================ */
-$db = [
-    'hote'         => getenv('DB_HOST') ?: 'localhost',
-    'port'         => getenv('DB_PORT') ?: '3306',
-    'nom'          => getenv('DB_NAME') ?: 'rania_portfolio',
-    'user'         => getenv('DB_USER') ?: 'root',
-    'mot_de_passe' => getenv('DB_PASS') ?: '',
-    'dsn'          => getenv('DB_DSN') ?: '',   // optionnel : sqlite:/chemin/taches.db
-];
-
-$journal  = __DIR__ . '/journal.json';
-if (!is_dir(__DIR__) || !is_writable(__DIR__)) {
-    $journal = sys_get_temp_dir() . '/journal_rania.json';
+// ----------------------------------------------------------------
+// Helpers
+// ----------------------------------------------------------------
+function loadMeta(): array {
+    $file = ROOT_DIR . '/meta.json';
+    if (is_file($file)) {
+        $data = json_decode(file_get_contents($file), true);
+        if (is_array($data)) return $data;
+    }
+    return [];
 }
 
-$bd_ok      = false;   // true = les tâches sont en base de données
-$bd_message = '';
-
-function bd(string $fichier): ?PDO
-{
-    global $db, $bd_ok, $bd_message;
-    static $pdo = null;
-    static $essai = false;
-    if ($essai) {
-        return $pdo;
+/** Compte récursivement tous les fichiers d'un dossier (tous niveaux). */
+function countFilesRecursive(string $dir): int {
+    $count = 0;
+    foreach (scandir($dir) as $entry) {
+        if ($entry === '.' || $entry === '..') continue;
+        $full = $dir . '/' . $entry;
+        if (is_dir($full)) {
+            $count += countFilesRecursive($full);
+        } elseif (is_file($full)) {
+            $count++;
+        }
     }
-    $essai = true;
+    return $count;
+}
 
-    try {
-        if ($db['dsn'] !== '') {
-            $pdo = new PDO($db['dsn']);
-        } else {
-            $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
-                $db['hote'], $db['port'], $db['nom']);
-            $pdo = new PDO($dsn, $db['user'], $db['mot_de_passe']);
+function isModuleName(string $name): bool {
+    return preg_match(MODULE_PATTERN, $name) === 1;
+}
+
+function listMatieres(): array {
+    if (ROOT_DIR === false || !is_dir(ROOT_DIR)) return [];
+    $items = [];
+    foreach (scandir(ROOT_DIR) as $entry) {
+        if ($entry === '.' || $entry === '..') continue;
+        if (!isModuleName($entry)) continue;
+        $full = ROOT_DIR . '/' . $entry;
+        if (is_dir($full)) {
+            $items[] = ['code' => $entry, 'count' => countFilesRecursive($full)];
         }
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    }
+    // tri naturel : "module 1" < "module2" < "module10"
+    usort($items, fn($a, $b) => strnatcasecmp($a['code'], $b['code']));
+    return $items;
+}
 
-        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-        if ($driver === 'sqlite') {
-            $pdo->exec('CREATE TABLE IF NOT EXISTS taches (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                texte TEXT NOT NULL,
-                date_ecrite TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
-        } else {
-            $pdo->exec('CREATE TABLE IF NOT EXISTS taches (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                texte TEXT NOT NULL,
-                date_ecrite DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+/** Empêche toute tentative de sortir du dossier (path traversal) */
+function safeSegment(string $s): string {
+    return basename($s);
+}
+
+/** Résout un module en toute sécurité (uniquement les dossiers "module*"). */
+function matiereDir(string $code): ?string {
+    $code = safeSegment($code);
+    if ($code === '' || !isModuleName($code)) return null;   // bloque api/, public/, vercel.json...
+    $realRoot = ROOT_DIR;
+    if ($realRoot === false) return null;
+    $real = realpath($realRoot . '/' . $code);
+    if ($real === false) return null;
+    if (strpos($real, $realRoot) !== 0) return null;
+    if (!is_dir($real)) return null;
+    return $real;
+}
+
+/** Résout un sous-dossier (ex: "atelier 1") à l'intérieur d'un module, en toute sécurité. */
+function subfolderDir(string $matiereRealDir, string $sub): ?string {
+    $sub = safeSegment($sub);
+    $real = realpath($matiereRealDir . '/' . $sub);
+    if ($real === false) return null;
+    if (strpos($real, $matiereRealDir) !== 0) return null;
+    if (!is_dir($real)) return null;
+    return $real;
+}
+
+function humanSize(int $bytes): string {
+    if ($bytes < 1024) return $bytes . ' o';
+    if ($bytes < 1024 * 1024) return round($bytes / 1024, 1) . ' Ko';
+    return round($bytes / (1024 * 1024), 1) . ' Mo';
+}
+
+/** Liste les fichiers (pas les dossiers) directement dans $dir. */
+function filesIn(string $dir): array {
+    $files = [];
+    foreach (scandir($dir) as $f) {
+        if ($f === '.' || $f === '..') continue;
+        $full = $dir . '/' . $f;
+        if (is_file($full)) {
+            $files[] = [
+                'name' => $f,
+                'size' => humanSize(filesize($full)),
+                'ext'  => strtolower(pathinfo($f, PATHINFO_EXTENSION)) ?: 'fichier',
+            ];
         }
+    }
+    usort($files, fn($a, $b) => strnatcasecmp($a['name'], $b['name']));
+    return $files;
+}
 
-        // reprend une seule fois les tâches déjà dans le fichier
-        $nb = (int) $pdo->query('SELECT COUNT(*) FROM taches')->fetchColumn();
-        if ($nb === 0 && is_file($fichier)) {
-            $ancien = json_decode((string) file_get_contents($fichier), true);
-            if (is_array($ancien)) {
-                $ins = $pdo->prepare('INSERT INTO taches (texte) VALUES (?)');
-                foreach (array_reverse($ancien) as $t) {
-                    if (!empty($t['texte'])) {
-                        $ins->execute([(string) $t['texte']]);
-                    }
-                }
-            }
-            @rename($fichier, $fichier . '.bak');
+/** Liste les sous-dossiers (ateliers) d'un module, en ordre naturel. */
+function subDirNames(string $dir): array {
+    $names = [];
+    foreach (scandir($dir) as $entry) {
+        if ($entry === '.' || $entry === '..') continue;
+        if (is_dir($dir . '/' . $entry)) $names[] = $entry;
+    }
+    usort($names, 'strnatcasecmp');
+    return $names;
+}
+
+// ----------------------------------------------------------------
+// Action: téléchargement d'un fichier (lecture seule)
+// ----------------------------------------------------------------
+if (isset($_GET['action']) && $_GET['action'] === 'download') {
+    $matiereDirReal = matiereDir($_GET['matiere'] ?? '');
+    if ($matiereDirReal === null) {
+        http_response_code(404);
+        exit('Fichier introuvable.');
+    }
+
+    $dir = $matiereDirReal;
+    if (!empty($_GET['dossier'])) {
+        $dir = subfolderDir($matiereDirReal, $_GET['dossier']);
+        if ($dir === null) {
+            http_response_code(404);
+            exit('Fichier introuvable.');
         }
+    }
 
-        $bd_ok = true;
-        return $pdo;
-    } catch (Throwable $e) {
-        $pdo = null;
-        $bd_message = 'Base de données indisponible pour l’instant : ' . $e->getMessage();
-        return null;
+    $filename = safeSegment($_GET['file'] ?? '');
+    if ($filename === '') {
+        http_response_code(404);
+        exit('Fichier introuvable.');
+    }
+    $path = $dir . '/' . $filename;
+    if (!is_file($path)) {
+        http_response_code(404);
+        exit('Fichier introuvable.');
+    }
+    header('Content-Description: File Transfer');
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Content-Length: ' . filesize($path));
+    header('X-Content-Type-Options: nosniff');
+    readfile($path);
+    exit;
+}
+
+// ----------------------------------------------------------------
+// Détermine la vue actuelle
+// ----------------------------------------------------------------
+$meta = loadMeta();
+$currentCode = isset($_GET['matiere']) ? safeSegment($_GET['matiere']) : null;
+$currentDir = $currentCode ? matiereDir($currentCode) : null;
+
+$rootExercices = [];
+$subfolders = [];
+$totalCount = 0;
+
+if ($currentDir !== null) {
+    $rootExercices = filesIn($currentDir);
+    $totalCount += count($rootExercices);
+
+    foreach (subDirNames($currentDir) as $subName) {
+        $subDirReal = $currentDir . '/' . $subName;
+        $subFiles = filesIn($subDirReal);
+        $subfolders[] = ['name' => $subName, 'files' => $subFiles];
+        $totalCount += count($subFiles);
     }
 }
 
-function journal_ajouter(string $texte, string $fichier): bool
-{
-    $pdo = bd($fichier);
-    if ($pdo) {
-        $pdo->prepare('INSERT INTO taches (texte) VALUES (?)')->execute([$texte]);
-        return true;
-    }
-    $taches = journal_lire($fichier);
-    array_unshift($taches, ['date' => date('d/m/Y') . ' à ' . date('H:i'), 'texte' => $texte]);
-    return file_put_contents($fichier, json_encode($taches, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX) !== false;
-}
-
-function journal_lire(string $fichier): array
-{
-    $pdo = bd($fichier);
-    if ($pdo) {
-        $rows = $pdo->query('SELECT texte, date_ecrite FROM taches ORDER BY id DESC LIMIT 100')->fetchAll();
-        $out = [];
-        foreach ($rows as $r) {
-            $date = (string) ($r['date_ecrite'] ?? '');
-            try {
-                $dt = new DateTime($date);
-                $date = $dt->format('d/m/Y') . ' à ' . $dt->format('H:i');
-            } catch (Throwable $e) {
-                // la date reste telle quelle
-            }
-            $out[] = ['date' => $date, 'texte' => (string) $r['texte']];
-        }
-        return $out;
-    }
-    if (!is_file($fichier)) {
-        return [];
-    }
-    $data = json_decode((string) file_get_contents($fichier), true);
-    return is_array($data) ? $data : [];
-}
-
-
-/* --- Ajout d'une tâche (la date du jour est mise toute seule) --- */
-$erreur  = '';
-$ajout_ok = false;
-
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $tache = trim((string) ($_POST['tache'] ?? ''));
-    if ($tache === '') {
-        $erreur = 'Écris ta tâche du jour avant de cliquer sur Ajouter.';
-    } else {
-        if (journal_ajouter($tache, $journal)) {
-            $ajout_ok = true;
-        } else {
-            $erreur = 'Je n’arrive pas à enregistrer sur ce serveur. Essaie un autre hébergement PHP.';
-        }
-    }
-}
-
-$taches = journal_lire($journal);
-
-?><!DOCTYPE html>
+$matieres = listMatieres();
+?>
+<!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= htmlspecialchars($nom) ?> — Portfolio</title>
-<meta name="description" content="Portfolio de <?= htmlspecialchars($nom) ?> : ateliers du Module 1 et du Module 2, photos et journal quotidien.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title><?= $currentDir !== null ? htmlspecialchars($currentCode) . ' — ' : '' ?>Portfolio de Rania Al Amrani</title>
 <style>
-    :root{
-        --rose:#FF2D78;
-        --rose-fonce:#C2185B;
-        --blush:#FFF1F6;
-        --blush2:#FFE3EE;
-        --prune:#33112B;
-        --gris:#7A5C6E;
-        --blanc:#FFFFFF;
-        --ombre:0 18px 45px rgba(255,45,120,.14);
-        --rond:22px;
-    }
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{
-        font-family:'DM Sans',system-ui,sans-serif;
-        background:var(--blush);
-        color:var(--prune);
-        line-height:1.65;
-    }
-    h1,h2,h3{font-family:'Playfair Display',Georgia,serif;line-height:1.15}
-    a{color:var(--rose-fonce)}
-    .wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+  :root{
+    --ink:#1C2333;
+    --paper:#F7F5F0;
+    --paper-alt:#EFEAE0;
+    --accent:#8B5E34;
+    --accent-2:#4B6355;
+    --line:#D8D3C7;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.5;}
+  h1{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600;margin:0;}
+  a{color:inherit;text-decoration:none;}
 
-    /* ---- Navigation ---- */
-    nav{
-        position:sticky;top:0;z-index:20;
-        background:rgba(255,241,246,.92);
-        backdrop-filter:blur(8px);
-        border-bottom:1px solid var(--blush2);
-    }
-    .nav-inner{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;flex-wrap:wrap}
-    .logo{font-family:'Playfair Display',serif;font-weight:700;font-size:20px;color:var(--prune);text-decoration:none}
-    .logo span{color:var(--rose)}
-    .nav-links{display:flex;gap:18px;flex-wrap:wrap}
-    .nav-links a{text-decoration:none;color:var(--gris);font-weight:500;font-size:15px}
-    .nav-links a:hover{color:var(--rose)}
+  /* ---------- Barre de navigation ---------- */
+  nav.topbar{
+    position:sticky; top:0; z-index:10;
+    background:var(--paper);
+    border-bottom:1px solid var(--line);
+  }
+  nav.topbar .bar{
+    max-width:960px;margin:0 auto;padding:18px 24px;
+    display:flex;align-items:center;justify-content:space-between;
+    gap:16px;flex-wrap:wrap;
+  }
+  nav.topbar .brand{
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    font-size:1.15rem;
+  }
+  nav.topbar .links{display:flex;gap:26px;}
+  nav.topbar .links a{font-size:0.92rem;color:#4b4536;}
+  nav.topbar .links a:hover{color:var(--accent);}
 
-    /* ---- Accueil avec nom + photo ---- */
-    .hero{padding:60px 0 70px}
-    .hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center}
-    .etiquette{
-        display:inline-block;background:var(--blush2);color:var(--rose-fonce);
-        font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
-        padding:7px 14px;border-radius:999px;margin-bottom:18px;
-    }
-    .hero h1{font-size:clamp(38px,6vw,62px);margin-bottom:14px}
-    .hero h1 em{color:var(--rose);font-style:italic}
-    .hero .poste{font-size:19px;font-weight:700;color:var(--rose-fonce);margin-bottom:12px}
-    .hero p{color:var(--gris);font-size:17px;max-width:46ch}
-    .hero-btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
-    .btn{
-        display:inline-block;text-decoration:none;font-weight:700;font-size:15px;
-        padding:13px 24px;border-radius:999px;border:2px solid var(--rose);
-    }
-    .btn-rose{background:var(--rose);color:#fff}
-    .btn-rose:hover{background:var(--rose-fonce);border-color:var(--rose-fonce)}
-    .btn-vide{background:transparent;color:var(--rose-fonce)}
-    .btn-vide:hover{background:var(--blush2)}
+  header.site{padding:48px 24px 40px;max-width:960px;margin:0 auto;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:32px;flex-wrap:wrap;}
+  header.site .avatar{
+    flex:0 0 auto;
+    width:112px;height:112px;
+    border-radius:50%;
+    object-fit:cover;
+    border:1px solid var(--line);
+  }
+  header.site .intro{flex:1 1 260px;min-width:0;}
+  header.site .kicker{font-size:0.85rem;color:var(--accent-2);margin-bottom:10px;}
+  header.site h1{font-size:2.6rem;letter-spacing:-0.01em;}
+  header.site p{max-width:52ch;color:#4b4536;margin-top:12px;}
 
-    /* ---- Cadre photo ---- */
-    .photo-cadre{
-        position:relative;width:min(340px,80vw);margin:0 auto;aspect-ratio:4/5;
-        border-radius:200px 200px var(--rond) var(--rond);
-        background:var(--blush2);
-        box-shadow:var(--ombre);
-        overflow:hidden;
-        border:6px solid #fff;
-    }
-    .photo-cadre::before{
-        content:"";position:absolute;inset:-40px;z-index:-1;
-        background:radial-gradient(circle at 70% 20%,var(--rose) 0%,transparent 55%);
-        opacity:.18;
-    }
-    .photo-cadre img{width:100%;height:100%;object-fit:cover;display:block}
-    .photo-initiales{
-        display:none;position:absolute;inset:0;
-        align-items:center;justify-content:center;
-        font-family:'Playfair Display',serif;font-size:74px;font-weight:700;color:var(--rose-fonce);
-    }
-    .photo-cadre.sans-photo img{display:none}
-    .photo-cadre.sans-photo .photo-initiales{display:flex}
-    .photo-nom{
-        text-align:center;margin-top:16px;font-weight:700;color:var(--rose-fonce);font-size:15px;
-    }
+  main{max-width:960px;margin:0 auto;padding:40px 24px 80px;}
 
-    /* ---- Sections ---- */
-    section{padding:52px 0}
-    .section-tete{margin-bottom:28px}
-    .section-tete h2{font-size:32px}
-    .section-tete h2::after{content:"";display:block;width:64px;height:4px;background:var(--rose);border-radius:4px;margin-top:10px}
-    .section-tete p{color:var(--gris);margin-top:10px}
-    .carte{
-        background:var(--blanc);border-radius:var(--rond);padding:26px;
-        box-shadow:var(--ombre);border:1px solid var(--blush2);
-    }
-    .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px}
-    .carte h3{font-size:21px;margin-bottom:8px}
-    .carte p{color:var(--gris);font-size:15px;margin-bottom:16px}
-    .module{
-        display:inline-block;background:var(--blush2);color:var(--rose-fonce);
-        font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;margin-bottom:12px;
-    }
+  .section-block{padding-top:52px;}
+  .section-block:first-child{padding-top:0;}
+  .section-block h2{
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    font-size:1.7rem;margin-bottom:20px;
+  }
 
-    /* ---- Galerie ---- */
-    .galerie{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
-    .galerie figure{background:#fff;border-radius:var(--rond);overflow:hidden;box-shadow:var(--ombre);border:1px solid var(--blush2)}
-    .galerie img{width:100%;height:230px;object-fit:cover;display:block}
-    .galerie figcaption{padding:14px 16px;font-size:14px;font-weight:500;color:var(--gris)}
+  /* ---------- Projets ---------- */
+  .projects-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px;}
+  .project-card{background:var(--paper-alt);border:1px solid var(--line);padding:22px 20px;}
+  .project-card h3{font-size:1.05rem;margin:0 0 8px;font-weight:600;}
+  .project-card p{margin:0;color:#4b4536;font-size:0.9rem;}
 
-    /* ---- Journal ---- */
-    .journal{background:linear-gradient(180deg,#fff 0%,var(--blush) 100%);border-radius:var(--rond);border:1px solid var(--blush2);padding:28px;box-shadow:var(--ombre)}
-    form{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:22px}
-    textarea{
-        flex:1 1 260px;min-height:74px;resize:vertical;
-        border:2px dashed var(--blush2);background:#fff;border-radius:16px;
-        padding:14px;font:inherit;color:var(--prune);
-    }
-    textarea:focus{outline:none;border-color:var(--rose)}
-    form button{
-        border:0;background:var(--rose);color:#fff;font:inherit;font-weight:700;
-        padding:0 26px;border-radius:16px;cursor:pointer;
-    }
-    form button:hover{background:var(--rose-fonce)}
-    .msg{padding:12px 16px;border-radius:14px;font-weight:500;margin-bottom:18px}
-    .msg-ok{background:#E8F8EF;color:#1B7A45}
-    .msg-erreur{background:#FFF0F3;color:var(--rose-fonce)}
-    .liste{list-style:none;display:grid;gap:12px}
-    .liste li{background:#fff;border-left:5px solid var(--rose);border-radius:14px;padding:14px 18px;box-shadow:0 6px 18px rgba(255,45,120,.08)}
-    .liste time{display:block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--rose)}
-    .liste p{font-size:16px}
-    .vide{color:var(--gris);font-style:italic}
-    .ou{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--rose-fonce);background:var(--blush2);border-radius:999px;padding:8px 16px;display:inline-block;margin-bottom:18px}
+  /* ---------- Contact ---------- */
+  .contact-list{list-style:none;margin:0;padding:0;}
+  .contact-list li{padding:10px 0;border-top:1px solid var(--line);display:flex;gap:10px;font-size:0.95rem;}
+  .contact-list li:last-child{border-bottom:1px solid var(--line);}
+  .contact-list .label{color:#8a8272;min-width:90px;}
+  .contact-list a{border-bottom:1px solid var(--accent-2);color:var(--accent-2);}
 
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px;}
+  .card{position:relative;display:block;background:var(--paper-alt);border:1px solid var(--line);padding:22px 20px 20px;min-height:130px;}
+  .card::before{content:"";position:absolute;top:0;left:20px;width:38px;height:8px;background:var(--accent);}
+  .card .code{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-size:1.6rem;margin-top:14px;}
+  .card .name{color:#4b4536;font-size:0.92rem;margin-top:6px;}
+  .card .count{position:absolute;bottom:16px;left:20px;font-size:0.8rem;color:var(--accent-2);}
+  .card:hover{border-color:var(--accent);}
 
-    footer{background:var(--prune);color:#fff;padding:38px 0;margin-top:40px;text-align:center}
-    footer a{color:#FFB3CE;font-weight:700;text-decoration:none}
-    footer small{display:block;margin-top:12px;color:#C9A9BC}
+  .empty{color:#6b6455;padding:40px 0;}
 
-    @media(max-width:820px){
-        .hero-grid{grid-template-columns:1fr;gap:34px}
-        .photo-cadre{order:-1;width:min(280px,72vw)}
-    }
+  .back{display:inline-block;margin-bottom:24px;font-size:0.9rem;color:var(--accent-2);border-bottom:1px solid var(--accent-2);}
+  .subject-title{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:6px;}
+  .subject-title h1{font-size:2.2rem;}
+  .subject-title .full-name{color:#6b6455;font-size:1rem;}
+  .subject-sub{color:#6b6455;margin-bottom:28px;font-size:0.92rem;}
+
+  /* ---------- Sous-dossiers (ateliers) ---------- */
+  .subfolder-block{margin-top:36px;}
+  .subfolder-block h3{
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    font-size:1.3rem;
+    letter-spacing:0.02em;
+    text-transform:uppercase;
+    color:var(--ink);
+    margin:0 0 4px;
+    padding-bottom:10px;
+    border-bottom:2px solid var(--accent);
+    display:inline-block;
+  }
+  .subfolder-count{color:#8a8272;font-size:0.82rem;margin-bottom:4px;}
+
+  ul.exercices{list-style:none;margin:0;padding:0;border-top:1px solid var(--line);}
+  ul.exercices li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 4px;border-bottom:1px solid var(--line);}
+  .file-info{display:flex;align-items:baseline;gap:12px;min-width:0;}
+  .file-info .ext{flex:0 0 auto;background:var(--ink);color:var(--paper);font-size:0.72rem;padding:3px 7px;}
+  .file-info .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .file-info .fsize{flex:0 0 auto;color:#8a8272;font-size:0.85rem;}
+  .dl-btn{flex:0 0 auto;border:1px solid var(--ink);padding:8px 16px;font-size:0.88rem;white-space:nowrap;}
+  .dl-btn:hover{background:var(--ink);color:var(--paper);}
+
+  footer{max-width:960px;margin:0 auto;padding:24px;color:#9a927e;font-size:0.8rem;text-align:center;}
+
+  @media (max-width:480px){
+    nav.topbar .bar{padding:14px 18px;}
+    nav.topbar .links{gap:16px;}
+    header.site{padding:32px 18px 24px;gap:20px;}
+    header.site .avatar{width:84px;height:84px;}
+    header.site h1{font-size:2rem;}
+    main{padding:28px 18px 60px;}
+  }
 </style>
 </head>
 <body>
 
-<nav>
-    <div class="wrap nav-inner">
-        <a class="logo" href="#haut"><?= htmlspecialchars(explode(' ', $nom)[0]) ?><span>.</span></a>
-
-        <div class="nav-links">
-            <a href="#apropos">À propos</a>
-            <a href="#ateliers">Ateliers</a>
-            <a href="#galerie">Photos</a>
-            <a href="#journal">Journal</a>
-            <a href="#contact">Contact</a>
-        </div>
+<nav class="topbar">
+  <div class="bar">
+    <div class="brand">Rania Al Amrani</div>
+    <div class="links">
+      <a href="index.php#accueil">Accueil</a>
+      <a href="index.php#projets">Projets</a>
+      <a href="index.php#modules">Modules</a>
+      <a href="index.php#contact">Contact</a>
     </div>
+  </div>
 </nav>
 
-<header class="hero wrap" id="haut">
-    <div class="hero-grid">
-        <div>
-            <span class="etiquette">Mon portfolio</span>
-            <h1><?= htmlspecialchars($nom) ?></h1>
-            <p class="poste"><?= htmlspecialchars($poste) ?></p>
-            <p><?= htmlspecialchars($accroche) ?></p>
-            <div class="hero-btns">
-                <a class="btn btn-rose" href="#ateliers">Voir mes ateliers</a>
-                <a class="btn btn-vide" href="#journal">Mon journal</a>
-            </div>
-        </div>
-        <div>
-            <div class="photo-cadre" id="photo">
-                <img src="<?= htmlspecialchars($photo_profil) ?>" alt="Photo de <?= htmlspecialchars($nom) ?>"
-                     onerror="this.parentNode.classList.add('sans-photo')">
-                <span class="photo-initiales"><?= htmlspecialchars($initiales) ?></span>
-            </div>
-            <p class="photo-nom"><?= htmlspecialchars($nom) ?></p>
-        </div>
-    </div>
+<?php if ($currentDir === null): ?>
+<header class="site" id="accueil">
+  <!-- LIGNE À MODIFIER : remplacez ce src par le lien (ou chemin) de votre vraie photo -->
+  <img class="avatar" src="/images/profile.png" alt="Photo de Rania Al Amrani">
+  <div class="intro">
+    <div class="kicker">Étudiante en développement web</div>
+    <h1>Rania Al Amrani</h1>
+    <p>J’apprends, je pratique, et je note chaque étape de mon parcours.</p>
+  </div>
 </header>
+<?php else: ?>
+<header class="site">
+  <div class="intro">
+    <div class="kicker">Portfolio de Rania Al Amrani</div>
+    <h1>Ateliers</h1>
+  </div>
+</header>
+<?php endif; ?>
 
-<section id="apropos" class="wrap">
-    <div class="section-tete"><h2>À propos</h2></div>
-    <div class="carte">
-        <p>Je m’appelle <strong><?= htmlspecialchars($nom) ?></strong>. Sur cette page je rassemble les
-        ateliers que je réalise, les photos de mon travail, et un journal où j’ajoute une tâche chaque jour.
-        Le but : garder une trace claire de ce que j’apprends, étape par étape.</p>
-    </div>
-</section>
+<main>
+<?php if ($currentDir !== null): ?>
 
-<section id="ateliers" class="wrap">
-    <div class="section-tete">
-        <h2>Mes ateliers</h2>
-        <p>Module 1 et Module 2.</p>
+  <a class="back" href="index.php">← Tous les modules</a>
+
+  <div class="subject-title">
+    <h1><?= htmlspecialchars($currentCode) ?></h1>
+    <?php if (!empty($meta[$currentCode])): ?>
+      <span class="full-name"><?= htmlspecialchars($meta[$currentCode]) ?></span>
+    <?php endif; ?>
+  </div>
+  <div class="subject-sub"><?= $totalCount ?> fichier<?= $totalCount > 1 ? 's' : '' ?> disponible<?= $totalCount > 1 ? 's' : '' ?></div>
+
+  <?php if ($totalCount === 0): ?>
+    <p class="empty">Aucun fichier n'a encore été ajouté pour ce module.</p>
+  <?php endif; ?>
+
+  <?php if (!empty($rootExercices)): ?>
+    <ul class="exercices">
+      <?php foreach ($rootExercices as $ex): ?>
+        <li>
+          <div class="file-info">
+            <span class="ext"><?= htmlspecialchars($ex['ext']) ?></span>
+            <span class="fname"><?= htmlspecialchars($ex['name']) ?></span>
+            <span class="fsize"><?= $ex['size'] ?></span>
+          </div>
+          <a class="dl-btn" href="index.php?action=download&matiere=<?= urlencode($currentCode) ?>&file=<?= urlencode($ex['name']) ?>">
+            Télécharger
+          </a>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+
+  <?php foreach ($subfolders as $sf): ?>
+    <div class="subfolder-block">
+      <h3><?= htmlspecialchars(strtoupper($sf['name'])) ?></h3>
+      <div class="subfolder-count"><?= count($sf['files']) ?> fichier<?= count($sf['files']) > 1 ? 's' : '' ?></div>
+      <?php if (empty($sf['files'])): ?>
+        <p class="empty">Aucun fichier dans ce dossier.</p>
+      <?php else: ?>
+        <ul class="exercices">
+          <?php foreach ($sf['files'] as $ex): ?>
+            <li>
+              <div class="file-info">
+                <span class="ext"><?= htmlspecialchars($ex['ext']) ?></span>
+                <span class="fname"><?= htmlspecialchars($ex['name']) ?></span>
+                <span class="fsize"><?= $ex['size'] ?></span>
+              </div>
+              <a class="dl-btn" href="index.php?action=download&matiere=<?= urlencode($currentCode) ?>&dossier=<?= urlencode($sf['name']) ?>&file=<?= urlencode($ex['name']) ?>">
+                Télécharger
+              </a>
+            </li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
     </div>
-    <div class="grille">
-        <?php foreach ($ateliers as $a): ?>
-            <article class="carte">
-                <span class="module">Atelier</span>
-                <h3><?= htmlspecialchars($a['titre']) ?></h3>
-                <p><?= htmlspecialchars($a['texte']) ?></p>
-                <a class="btn btn-vide" href="<?= htmlspecialchars($a['fichier']) ?>">Voir</a>
-            </article>
+  <?php endforeach; ?>
+
+<?php else: ?>
+
+  <section class="section-block" id="projets">
+    <h2>Projets</h2>
+    <div class="projects-grid">
+      <div class="project-card">
+        <h3>Nom du projet</h3>
+        <p>Courte description du projet — technologies utilisées et rôle joué.</p>
+      </div>
+      <div class="project-card">
+        <h3>Nom du projet</h3>
+        <p>Courte description du projet — technologies utilisées et rôle joué.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-block" id="modules">
+    <h2>Modules</h2>
+    <?php if (empty($matieres)): ?>
+      <p class="empty">Aucun module n'a encore été ajouté. Ajoutez un dossier « module… » à la racine du projet puis faites un push.</p>
+    <?php else: ?>
+      <div class="grid">
+        <?php foreach ($matieres as $m): ?>
+          <a class="card" href="index.php?matiere=<?= urlencode($m['code']) ?>">
+            <div class="code"><?= htmlspecialchars($m['code']) ?></div>
+            <div class="name"><?= htmlspecialchars($meta[$m['code']] ?? '') ?></div>
+            <div class="count"><?= $m['count'] ?> fichier<?= $m['count'] > 1 ? 's' : '' ?></div>
+          </a>
         <?php endforeach; ?>
-    </div>
-</section>
+      </div>
+    <?php endif; ?>
+  </section>
 
-<section id="galerie" class="wrap">
-    <div class="section-tete">
-        <h2>Photos</h2>
-        <p>Quelques images de mes ateliers.</p>
-    </div>
-    <div class="galerie">
-        <?php foreach ($photos as $p): ?>
-            <figure>
-                <img src="<?= htmlspecialchars($p['src']) ?>" alt="<?= htmlspecialchars($p['legende']) ?>"
-                     onerror="this.style.display='none'">
-                <figcaption><?= htmlspecialchars($p['legende']) ?></figcaption>
-            </figure>
-        <?php endforeach; ?>
-    </div>
-</section>
+  <section class="section-block" id="contact">
+    <h2>Contact</h2>
+    <ul class="contact-list">
+      <li><span class="label">Email</span><a href="mailto:rania@example.com">rania@example.com</a></li>
+      <li><span class="label">GitHub</span><a href="https://github.com/" target="_blank" rel="noopener">votre GitHub</a></li>
+      <li><span class="label">LinkedIn</span><a href="https://www.linkedin.com/" target="_blank" rel="noopener">Rania Al Amrani</a></li>
+    </ul>
+  </section>
 
-<section id="journal" class="wrap">
-    <div class="section-tete">
-        <h2>Mon journal quotidien</h2>
-        <p>Chaque jour j’écris ma tâche : elle s’ajoute tout de suite, avec la date du jour.</p>
-    </div>
+<?php endif; ?>
+</main>
 
-    <div class="journal">
-        <?php if ($ajout_ok): ?>
-            <div class="msg msg-ok">Ta tâche a bien été ajoutée.</div>
-        <?php elseif ($erreur !== ''): ?>
-            <div class="msg msg-erreur"><?= htmlspecialchars($erreur) ?></div>
-        <?php endif; ?>
-
-        <p class="ou">
-            <?php if ($bd_ok): ?>
-                Enregistré dans une base de données : tes tâches restent après un redémarrage ou un redéploiement.
-            <?php else: ?>
-                Enregistré pour l’instant dans un fichier sur ce serveur. Connecte une base de données pour tout garder après un redéploiement.
-            <?php endif; ?>
-        </p>
-        <?php if ($bd_message !== ''): ?>
-            <div class="msg msg-erreur"><?= htmlspecialchars($bd_message) ?></div>
-        <?php endif; ?>
-
-
-        <form method="post" action="#journal">
-            <textarea name="tache" placeholder="Ex : aujourd’hui j’ai fini l’atelier 5 du Module 2" required></textarea>
-            <button type="submit">Ajouter</button>
-        </form>
-
-        <?php if ($taches): ?>
-            <ul class="liste">
-                <?php foreach ($taches as $t): ?>
-                    <li>
-                        <time><?= htmlspecialchars($t['date'] ?? '') ?></time>
-                        <p><?= nl2br(htmlspecialchars($t['texte'] ?? '')) ?></p>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
-        <?php else: ?>
-            <p class="vide">Aucune tâche pour l’instant. Écris la première ci-dessus.</p>
-        <?php endif; ?>
-    </div>
-</section>
-
-<footer id="contact">
-    <div class="wrap">
-        <p><strong><?= htmlspecialchars($nom) ?></strong> — <?= htmlspecialchars($poste) ?></p>
-        <p><a href="mailto:<?= htmlspecialchars($email) ?>"><?= htmlspecialchars($email) ?></a></p>
-        <small>© <?= date('Y') ?> <?= htmlspecialchars($nom) ?></small>
-    </div>
-</footer>
-
+<footer>© <?= date('Y') ?> Rania Al Amrani</footer>
 </body>
 </html>

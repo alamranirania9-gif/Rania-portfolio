@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#071c17">
+  <title>Al-Qur’ān Al-Karīm — Écouter le Coran</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="quran.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Accueil Al-Quran">
+        <span class="brand-symbol">۞</span>
+        <span><strong>AL-QUR’ĀN</strong><small>AL-KARĪM</small></span>
+      </a>
+
+      <div class="side-label">MENU PRINCIPAL</div>
+      <nav class="side-nav" aria-label="Navigation principale">
+        <a class="nav-link active" href="#accueil"><span class="nav-icon">⌂</span> Accueil</a>
+        <a class="nav-link" href="#sourates"><span class="nav-icon">▤</span> Les sourates</a>
+        <a class="nav-link" href="#recitation"><span class="nav-icon">♫</span> Récitations</a>
+      </nav>
+
+      <div class="sidebar-quote">
+        <span class="quote-mark">“</span>
+        <p>Et c’est par le rappel d’Allah que les cœurs se tranquillisent.</p>
+        <small>Sourate Ar-Ra’d · 13:28</small>
+        <div class="quote-decoration">﷽</div>
+      </div>
+
+      <div class="sidebar-bottom">
+        <span class="live-dot"></span>
+        <span>Connecté à Quran.com API</span>
+      </div>
+    </aside>
+
+    <main class="main-content" id="accueil">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">VOTRE ESPACE DE SPIRITUALITÉ</p>
+          <h1>La lumière du <em>Coran</em></h1>
+        </div>
+        <div class="topbar-right">
+          <div class="date-chip"><span>☾</span> Un moment pour vous</div>
+          <div class="profile-avatar">ق</div>
+        </div>
+      </header>
+
+      <section class="welcome-banner">
+        <div class="banner-pattern"></div>
+        <div class="banner-copy">
+          <span class="banner-kicker">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</span>
+          <h2>Écoutez. Méditez.<br><em>Ressentez la paix.</em></h2>
+          <p>Retrouvez les sourates du Saint Coran et écoutez<br class="desktop-only"> vos récitateurs préférés, à votre rythme.</p>
+          <a href="#sourates" class="banner-button">Découvrir les sourates <span>→</span></a>
+        </div>
+        <div class="banner-art" aria-hidden="true">
+          <div class="art-ring ring-one"></div>
+          <div class="art-ring ring-two"></div>
+          <div class="art-moon">☾</div>
+          <div class="art-star star-one">✦</div>
+          <div class="art-star star-two">✧</div>
+          <div class="art-arabic">القرآن الكريم</div>
+          <div class="art-caption">LE SAINT CORAN</div>
+        </div>
+      </section>
+
+      <section class="stats-row" aria-label="Informations">
+        <div class="stat-card"><span class="stat-icon">▤</span><div><strong id="surahTotal">114</strong><small>SOURATES</small></div></div>
+        <div class="stat-card"><span class="stat-icon">♫</span><div><strong id="reciterTotal">—</strong><small>RÉCITATEURS</small></div></div>
+        <div class="stat-card"><span class="stat-icon">۞</span><div><strong>114</strong><small>CHAPITRES À DÉCOUVRIR</small></div></div>
+      </section>
+
+      <section class="daily-section" id="recitation">
+        <div class="section-heading">
+          <div><p class="eyebrow">POUR COMMENCER</p><h2>Votre récitation</h2></div>
+          <span class="heading-note">Choisissez votre voix préférée</span>
+        </div>
+        <div class="reciter-panel">
+          <div class="reciter-emblem">♫</div>
+          <div class="reciter-info">
+            <label for="reciterSelect">RÉCITATEUR</label>
+            <select id="reciterSelect"><option value="">Chargement des récitants...</option></select>
+          </div>
+          <div class="reciter-hint">Sélectionnez un récitant, puis appuyez sur écouter sur une sourate.</div>
+        </div>
+      </section>
+
+      <section class="surah-section" id="sourates">
+        <div class="section-heading surah-heading">
+          <div><p class="eyebrow">EXPLOREZ LE LIVRE</p><h2>Toutes les sourates</h2></div>
+          <button class="surprise-button" id="randomBtn" type="button"><span>✧</span> Surprenez-moi</button>
+        </div>
+
+        <div class="toolbar">
+          <label class="search-box">
+            <span>⌕</span>
+            <input id="searchInput" type="search" placeholder="Rechercher une sourate..." autocomplete="off">
+            <kbd>⌘ K</kbd>
+          </label>
+          <div class="toolbar-filters">
+            <select id="typeFilter" aria-label="Filtrer par révélation">
+              <option value="all">Toutes les révélations</option>
+              <option value="makkah">Mecquoises</option>
+              <option value="madinah">Médinoises</option>
+            </select>
+            <select id="sortSelect" aria-label="Trier les sourates">
+              <option value="number">Ordre du Coran</option>
+              <option value="verses-desc">Plus de versets</option>
+              <option value="verses-asc">Moins de versets</option>
+              <option value="name">Ordre alphabétique</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="results-line"><p id="statusMessage" role="status">Chargement des sourates...</p><span id="trackCount">114 sourates</span></div>
+        <div id="tracksContainer" class="surah-grid" aria-live="polite"></div>
+      </section>
+
+      <footer class="page-footer"><span>۞</span> AL-QUR’ĀN AL-KARĪM <small>Une expérience d'écoute et de méditation</small></footer>
+    </main>
+  </div>
+
+  <section class="player-bar" aria-label="Lecteur audio">
+    <div class="player-track">
+      <div class="player-cover">۞</div>
+      <div class="player-track-text"><strong id="playerTitle">Aucune récitation en cours</strong><small id="playerReciter">Choisissez une sourate pour commencer</small></div>
+    </div>
+    <div class="player-controls">
+      <div class="player-symbol">♫</div>
+      <audio id="audioPlayer" controls preload="none">
+        Votre navigateur ne prend pas en charge la lecture audio.
+      </audio>
+    </div>
+    <div class="player-note"><span class="sound-bars"><i></i><i></i><i></i><i></i></span> ÉCOUTE SPIRITUELLE</div>
+  </section>
+</body>
+</html>
